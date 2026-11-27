@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlowMusic API — Control Room</title>
+<link rel="stylesheet" href="/dashboard/styles.css?v=1.2.0">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23F0EFEA'/><path d='M9 22V10l7 5 7-5v12' stroke='%23D0684E' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<figure class="masthead">
+  <img src="/dashboard/banner.png?v=1.2.0" alt="FlowMusic API" width="2252" height="984" fetchpriority="high" decoding="async">
+</figure>
+<header class="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true" class="brand-mark">
+      <path d="M7 22V10l9 6 9-6v12" fill="none" stroke="currentColor" stroke-width="2.6"
+            stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div class="brand-text">
+      <strong>FlowMusic API</strong>
+      <span id="version-label">control room</span>
+    </div>
+  </div>
+
+  <div class="topbar-meta">
+    <div class="pill" id="pill-session" title="Authenticated Google account">
+      <span class="dot" id="session-dot"></span>
+      <span id="session-email">checking session…</span>
+    </div>
+    <div class="pill" id="pill-credits" title="Remaining credits">
+      <span class="pill-label">credits</span>
+      <span id="credits-value">—</span>
+    </div>
+    <div class="pill" id="pill-tier" title="Subscription tier">
+      <span class="pill-label">tier</span>
+      <span id="tier-value">—</span>
+    </div>
+    <button class="ghost-btn" id="api-key-btn" type="button">API key</button>
+    <a class="ghost-btn" href="/docs" target="_blank" rel="noreferrer">OpenAPI</a>
+  </div>
+</header>
+
+<main class="layout" id="main">
+  <section class="stat-grid" aria-label="Runtime overview">
+    <article class="stat-card">
+      <p class="stat-label">Running</p>
+      <p class="stat-value" id="stat-running">0</p>
+      <p class="stat-foot" id="stat-running-foot">of 0 workers</p>
+    </article>
+    <article class="stat-card">
+      <p class="stat-label">Queued</p>
+      <p class="stat-value" id="stat-queued">0</p>
+      <p class="stat-foot">waiting for a slot</p>
+    </article>
+    <article class="stat-card">
+      <p class="stat-label">Completed</p>
+      <p class="stat-value" id="stat-completed">0</p>
+      <p class="stat-foot">lifetime</p>
+    </article>
+    <article class="stat-card">
+      <p class="stat-label">Failed</p>
+      <p class="stat-value" id="stat-failed">0</p>
+      <p class="stat-foot">lifetime</p>
+    </article>
+    <article class="stat-card">
+      <p class="stat-label">Latency p95</p>
+      <p class="stat-value" id="stat-p95">0<small>ms</small></p>
+      <p class="stat-foot" id="stat-rps">0 req</p>
+    </article>
+    <article class="stat-card">
+      <p class="stat-label">Upstream</p>
+      <p class="stat-value" id="stat-breaker">closed</p>
+      <p class="stat-foot" id="stat-breaker-foot">circuit breaker</p>
+    </article>
+  </section>
+
+  <section class="panel composer-panel">
+    <header class="panel-head">
+      <h2>New generation</h2>
+      <span class="panel-hint">Chat mode asks the producer; direct mode calls the model with your exact prompt.</span>
+    </header>
+    <form id="generate-form" class="composer" autocomplete="off">
+      <div class="field grow">
+        <label for="prompt">Prompt</label>
+        <textarea id="prompt" name="prompt" rows="2" required
+          placeholder="warm lofi piano with vinyl crackle, 72 bpm"></textarea>
+      </div>
+      <div class="field">
+        <label for="tags">Style tags <span class="muted">(comma separated)</span></label>
+        <input id="tags" name="tags" placeholder="Lofi, Chill, Piano">
+      </div>
+      <div class="field">
+        <label for="title">Title</label>
+        <input id="title" name="title" placeholder="optional">
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="model">Model</label>
+          <select id="model" name="model"></select>
+        </div>
+        <div class="field">
+          <label for="mode">Mode</label>
+          <select id="mode" name="mode">
+            <option value="chat">chat (producer)</option>
+            <option value="direct">direct (model)</option>
+          </select>
+        </div>
+        <div class="field narrow">
+          <label for="count">Takes</label>
+          <input id="count" name="count" type="number" min="1" max="4" value="1">
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="instrumental" name="instrumental">
+          <span>Instrumental</span>
+        </label>
+      </div>
+      <div class="field grow">
+        <label for="lyrics">Lyrics <span class="muted">(optional, section tags supported)</span></label>
+        <textarea id="lyrics" name="lyrics" rows="3" placeholder="[Verse 1]&#10;..."></textarea>
+      </div>
+      <div class="composer-actions">
+        <button class="primary-btn" type="submit" id="submit-btn">Queue generation</button>
+        <span class="form-status" id="form-status" role="status"></span>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel tasks-panel">
+    <header class="panel-head">
+      <h2>Tasks</h2>
+      <div class="toolbar">
+        <div class="segmented" role="tablist" aria-label="Task filter">
+          <button class="seg-btn active" data-filter="all" role="tab" aria-selected="true">All</button>
+          <button class="seg-btn" data-filter="active" role="tab" aria-selected="false">Active</button>
+          <button class="seg-btn" data-filter="completed" role="tab" aria-selected="false">Completed</button>
+          <button class="seg-btn" data-filter="failed" role="tab" aria-selected="false">Failed</button>
+        </div>
+        <input id="task-search" class="search" type="search" placeholder="Search id or prompt">
+        <span class="live-dot" id="live-dot" title="Auto refresh"></span>
+      </div>
+    </header>
+    <div class="task-list" id="task-list" aria-live="polite"></div>
+    <p class="empty-state" id="task-empty" hidden>No tasks match this filter yet.</p>
+  </section>
+</main>
+
+<aside class="drawer" id="drawer" hidden aria-label="Task detail">
+  <header class="drawer-head">
+    <div>
+      <p class="drawer-kicker" id="drawer-kicker">task</p>
+      <h2 id="drawer-title">—</h2>
+    </div>
+    <button class="icon-btn" id="drawer-close" type="button" aria-label="Close">×</button>
+  </header>
+  <div class="drawer-body">
+    <div class="drawer-progress">
+      <div class="bar"><span id="drawer-bar"></span></div>
+      <div class="drawer-progress-meta">
+        <span id="drawer-stage">—</span>
+        <span id="drawer-progress">0%</span>
+      </div>
+    </div>
+    <dl class="kv" id="drawer-kv"></dl>
+    <h3>Live events</h3>
+    <ol class="event-log" id="drawer-events"></ol>
+    <h3>Songs</h3>
+    <div class="song-list" id="drawer-songs"></div>
+    <h3>Raw payload</h3>
+    <pre class="raw" id="drawer-raw"></pre>
+  </div>
+</aside>
+<div class="scrim" id="scrim" hidden></div>
+
+<dialog id="key-dialog" class="key-dialog">
+  <form method="dialog" id="key-form">
+    <h2>API key</h2>
+    <p class="muted">Stored in this browser only and sent as <code>X-API-Key</code>.</p>
+    <input id="key-input" type="password" placeholder="paste your FLOWMUSIC_API_KEY" autocomplete="off">
+    <div class="dialog-actions">
+      <button class="ghost-btn" value="cancel" type="submit">Cancel</button>
+      <button class="primary-btn" value="save" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast-stack" id="toasts" aria-live="polite"></div>
+
+<script src="/dashboard/app.js?v=1.2.0" defer></script>
+</body>
+</html>

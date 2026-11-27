@@ -1,0 +1,29 @@
+services:
+  flowmusic-api:
+    build: .
+    image: flowmusic-api:local
+    container_name: flowmusic-api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      FLOWMUSIC_HOST: 0.0.0.0
+      FLOWMUSIC_PORT: 8000
+      FLOWMUSIC_DATA_DIR: /data
+      FLOWMUSIC_COOKIE_FILE: /app/cookie
+    volumes:
+      - ./data:/data
+      - ./cookie:/app/cookie:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

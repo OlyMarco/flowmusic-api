@@ -1,0 +1,15 @@
+# Copy to `cookie` (no extension) and fill in your Supabase session.
+#
+# Get it from https://www.flowmusic.app:
+#   DevTools -> Application -> Storage -> Cookies -> https://www.flowmusic.app
+#   copy the Value of `sb-sb-auth-token.0` (and `.1`, `.2`, ... if they exist)
+#
+# Format: tab-separated, one cookie per line, name first.
+# Join chunks by listing them in numeric order; do NOT concatenate them on one
+# line, the reader joins chunks itself.
+#
+# sb-sb-auth-token.0<TAB>base64-eyJhY2Nlc3NfdG9rZW4i...<TAB>www.flowmusic.app<TAB>/<TAB>0<TAB>3180
+# sb-sb-auth-token.1<TAB>...continued...<TAB>www.flowmusic.app<TAB>/<TAB>0<TAB>961
+#
+# The decoded value is a JSON session containing access_token AND refresh_token,
+# so these cookies are the only credential you need.

@@ -1,0 +1,36 @@
+# Local secrets and runtime state
+.venv/
+venv/
+data/
+cookie
+cookie.txt
+# any temporary copy of the credential export must never be committed
+cookie.*
+!cookie.example
+.env
+_ref/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+*.egg-info/
+*.db
+*.db-wal
+*.db-shm
+test_run.txt
+test_out.txt
+t2.txt
+t3.txt
+tr.txt
+verify.txt
+
+# Editor and OS noise
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store
