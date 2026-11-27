@@ -36,6 +36,12 @@ from ..webhooks import deliver
 
 logger = logging.getLogger(__name__)
 
+#: Supabase access tokens are issued with a 3600 s lifetime. The keeper refreshes
+#: once the remaining life drops below half of this, which guarantees at least
+#: one successful rotation before expiry without polling the network constantly.
+ACCESS_TOKEN_LIFETIME = 3600.0
+
+
 # Progress callback kind -> (stage, human label)
 STAGE_BY_PROGRESS_KIND: dict[str, str] = PROGRESS_KIND_STAGE
 
@@ -116,6 +122,7 @@ class TaskRunner:
         webhook_secret: str = "",
         webhook_timeout: float = 15.0,
         webhook_max_attempts: int = 3,
+        keepalive_interval: float = 1800.0,
     ) -> None:
         self.engine = engine
         self.db = db
@@ -130,6 +137,11 @@ class TaskRunner:
         self._stop = threading.Event()
         self._inflight: set[str] = set()
         self._inflight_lock = threading.Lock()
+        # Access tokens live one hour and refresh tokens are single use. A service
+        # that sits idle never rotates, which is how a perfectly good credential
+        # silently dies. The keeper refreshes on a timer, not only on a request.
+        self._keepalive_interval = max(0.0, keepalive_interval)
+        self._keeper: threading.Thread | None = None
 
     # ---------------------------------------------------------------- lifecycle
     def bind_loop(self, loop: asyncio.AbstractEventLoop) -> None:
@@ -145,6 +157,13 @@ class TaskRunner:
             )
             thread.start()
             self._workers.append(thread)
+        if self._keepalive_interval > 0:
+            self._keeper = threading.Thread(
+                target=self._keepalive_loop,
+                name="flowmusic-session-keeper",
+                daemon=True,
+            )
+            self._keeper.start()
         logger.info("Task runner started with %d worker(s)", self._max_workers)
 
     def stop(self) -> None:
@@ -154,6 +173,9 @@ class TaskRunner:
         for thread in self._workers:
             thread.join(timeout=2.0)
         self._workers.clear()
+        if self._keeper is not None:
+            self._keeper.join(timeout=2.0)
+            self._keeper = None
 
     def snapshot(self) -> dict[str, Any]:
         with self._inflight_lock:
@@ -171,6 +193,51 @@ class TaskRunner:
         self._queue.put(task_id)
 
     # ------------------------------------------------------------------ worker
+    def _keepalive_loop(self) -> None:
+        """Rotate the session on a timer so an idle service stays signed in.
+
+        Supabase access tokens last one hour and refresh tokens are single use.
+        Refreshing only when a request arrives means a service that idles for
+        longer than the token lifetime looks healthy while actually holding a
+        dead credential.
+
+        The decision is deliberately *not* ``needs_refresh``: that predicate is
+        true only inside the final 60 seconds, so an idle keeper would have to
+        wake up in that exact window. Instead we refresh once the token is older
+        than half its lifetime, which bounds the work to two cheap rotations per
+        hour and always leaves a wide margin before expiry.
+        """
+        from ..engine.auth import (
+            auth_failure,
+            clear_auth_failure,
+            mark_auth_failure,
+            refresh_under_lock,
+        )
+
+        while not self._stop.wait(self._keepalive_interval):
+            if auth_failure()["reason"]:
+                # Already known dead: retrying costs a round trip and cannot help.
+                # A reimport or a restart clears the flag.
+                continue
+            try:
+                current = self.engine.session()
+                remaining = current.expires_at - time.time()
+                if remaining > ACCESS_TOKEN_LIFETIME / 2:
+                    continue
+                fresh = refresh_under_lock(self.engine.fm, current.refresh_token)
+                if not fresh.user:
+                    fresh.user = current.user
+                self.engine.store.save(fresh)
+                clear_auth_failure()
+                logger.info(
+                    "Session keep-alive rotated the token (%ds of life left); next check in %.0fs",
+                    int(remaining),
+                    self._keepalive_interval,
+                )
+            except Exception as exc:  # noqa: BLE001 - never kill the keeper thread
+                mark_auth_failure(f"keepalive_failed: {exc}")
+                logger.error("Session keep-alive failed: %s", exc)
+
     def _worker_loop(self) -> None:
         while not self._stop.is_set():
             try:

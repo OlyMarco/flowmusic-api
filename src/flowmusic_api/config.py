@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     generation_timeout: float = 600.0
     render_poll_interval: float = 3.0
     max_count: int = 4
+    #: Refresh the session on a timer even when no requests arrive. Supabase access
+    #: tokens last 3600s, so 1800s keeps every rotation well inside the window.
+    #: Set to 0 to disable (the session then only refreshes on demand).
+    session_keepalive_seconds: float = 1800.0
     upstream_timeout: float = 60.0
     upstream_user_agent: str = "flowmusic-api/1.0.0 (+https://github.com/flowmusic-api)"
     upstream_max_connections: int = 20

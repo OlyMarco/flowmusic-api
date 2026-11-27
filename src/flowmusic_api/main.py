@@ -117,6 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             webhook_secret=settings.webhook_secret,
             webhook_timeout=settings.webhook_timeout,
             webhook_max_attempts=settings.webhook_max_attempts,
+            keepalive_interval=settings.session_keepalive_seconds,
         )
         runner.bind_loop(asyncio.get_running_loop())
         runner.start()
