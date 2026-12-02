@@ -14,6 +14,7 @@ from ..engine.auth import (
     import_session_if_needed,
     mark_auth_failure,
     refresh_under_lock,
+    session_from_cookie_value,
     session_status,
     write_session_json,
 )
@@ -77,7 +78,26 @@ def import_external(
     payload: dict[str, Any],
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """Write a full session JSON into the service (requires the API key)."""
+    """Adopt credentials pasted by the user.
+
+    Two shapes are accepted, so a caller never has to hand-split a chunked cookie:
+
+    * ``{"value": "..."}`` — a raw ``base64-...`` blob, a ``Cookie:`` header, or
+      a tab-separated export
+    * ``{"access_token": "...", "refresh_token": "..."}`` — a ready session object
+
+    Writing a session also clears any recorded auth failure, because the whole
+    point of importing is to recover from a rejected credential.
+    """
+    if payload.get("value"):
+        session = session_from_cookie_value(str(payload["value"]))
+        result = write_session_json(settings, session.to_dict())
+        return {"object": "account.session", **result, "email": session.email}
+
     if not payload.get("access_token") or not payload.get("refresh_token"):
-        raise ApiException(400, "invalid_session", "access_token and refresh_token are required.")
+        raise ApiException(
+            400,
+            "invalid_session",
+            "Provide either {\"value\": \"...\"} or access_token and refresh_token.",
+        )
     return {"object": "account.session", **write_session_json(settings, payload)}

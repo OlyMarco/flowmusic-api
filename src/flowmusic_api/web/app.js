@@ -13,6 +13,10 @@
     eventAbort: null,
     pollTimer: null,
     refreshMs: 3000,
+    // Timers live on the state object so handlers defined earlier in the file
+    // can reset them without hitting a temporal-dead-zone error on a later `let`.
+    accountLoadedAt: 0,
+    modelsFailedAt: 0,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -62,6 +66,14 @@
     keyInput: $("key-input"),
     keyForm: $("key-form"),
     keyBtn: $("api-key-btn"),
+    cookieDialog: $("cookie-dialog"),
+    cookieForm: $("cookie-form"),
+    cookieBtn: $("cookie-btn"),
+    cookiePart0: $("cookie-part-0"),
+    cookiePart1: $("cookie-part-1"),
+    cookieStatus: $("cookie-status"),
+    cookieCancel: $("cookie-cancel"),
+    cookieSave: $("cookie-save"),
     toasts: $("toasts"),
   };
 
@@ -153,9 +165,70 @@
     localStorage.setItem(API_KEY_STORAGE, state.apiKey);
     el.keyDialog.close();
     state.modelsLoaded = false;
-    modelsFailedAt = 0;
+    state.modelsFailedAt = 0;
     refreshAll();
     toast("API key saved");
+  });
+
+  /* ------------------------------------------------------- session import */
+  function openCookieDialog() {
+    setCookieStatus("");
+    if (typeof el.cookieDialog.showModal === "function") el.cookieDialog.showModal();
+    else el.cookieDialog.setAttribute("open", "");
+    el.cookiePart0.focus();
+  }
+
+  function setCookieStatus(message, kind = "") {
+    el.cookieStatus.textContent = message || "";
+    el.cookieStatus.className = `cookie-status${kind ? ` ${kind}` : ""}`;
+  }
+
+  // Users paste values that may already carry the `name=` prefix or surrounding
+  // quotes; normalise both so the join below stays correct.
+  function cleanCookieChunk(raw) {
+    return String(raw || "")
+      .replace(/^\s*sb-sb-auth-token(\.\d+)?\s*=\s*/, "")
+      .trim()
+      .replace(/^["']|["']$/g, "")
+      .replace(/\s+/g, "");
+  }
+
+  el.cookieBtn.addEventListener("click", openCookieDialog);
+  el.cookieCancel.addEventListener("click", () => el.cookieDialog.close());
+
+  el.cookieForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const first = cleanCookieChunk(el.cookiePart0.value);
+    const second = cleanCookieChunk(el.cookiePart1.value);
+    if (!first) {
+      setCookieStatus("Paste sb-sb-auth-token.0 first.", "bad");
+      el.cookiePart0.focus();
+      return;
+    }
+    // Chunks are concatenated in numeric order with no separator; that joined
+    // string is exactly what the server decodes.
+    const joined = first + second;
+    el.cookieSave.disabled = true;
+    setCookieStatus("Importing…");
+    try {
+      const result = await api("/v1/account/session/import", {
+        method: "POST",
+        body: JSON.stringify({ value: joined }),
+      });
+      setCookieStatus(`Session imported for ${result.email || "this account"}.`, "ok");
+      el.cookiePart0.value = "";
+      el.cookiePart1.value = "";
+      state.modelsLoaded = false;
+      state.modelsFailedAt = 0;
+      state.accountLoadedAt = 0;
+      await refreshAll();
+      toast("Session updated");
+      el.cookieDialog.close();
+    } catch (error) {
+      setCookieStatus(error.message || "Import failed.", "bad");
+    } finally {
+      el.cookieSave.disabled = false;
+    }
   });
 
   /* -------------------------------------------------------------- overview */
@@ -168,10 +241,17 @@
       if (session.logged_in) {
         el.sessionEmail.textContent = session.email || "signed in";
         el.sessionEmail.removeAttribute("title");
+        el.cookieBtn.classList.remove("needs-action");
+        el.cookieBtn.removeAttribute("title");
+        el.cookieBtn.textContent = "Update cookie";
       } else {
         // Surface the real cause: "expired" alone leaves the user guessing.
-        el.sessionEmail.textContent = session.error ? "session expired — re-export cookies" : "not signed in";
+        el.sessionEmail.textContent = session.error ? "session expired — paste a fresh cookie" : "not signed in";
         el.sessionEmail.title = session.error || "";
+        // Point at the fix instead of only describing the problem.
+        el.cookieBtn.classList.add("needs-action");
+        el.cookieBtn.title = session.error || "Paste a fresh sb-sb-auth-token export";
+        el.cookieBtn.textContent = "Fix session";
       }
       el.running.textContent = String(status.tasks?.running ?? 0);
       el.runningFoot.textContent = `of ${status.runner?.max_workers ?? 0} workers · ${status.runner?.sse_subscribers ?? 0} SSE`;
@@ -193,10 +273,9 @@
   // Account data changes slowly; refresh it much less often than the task table.
   // Stamp the clock on failure too, otherwise a dead session is re-polled every
   // tick and the console fills with 401s.
-  let accountLoadedAt = 0;
   async function loadAccount(force = false) {
-    if (!force && Date.now() - accountLoadedAt < 30000) return;
-    accountLoadedAt = Date.now();
+    if (!force && Date.now() - state.accountLoadedAt < 30000) return;
+    state.accountLoadedAt = Date.now();
     try {
       const account = await api("/v1/account");
       const credits = account.credits || {};
@@ -216,10 +295,9 @@
 
   // A failed lookup is not retried on the next poll: bisecting the upstream on
   // every 2 s tick just buries the real error in console noise.
-  let modelsFailedAt = 0;
   async function loadModels() {
     if (state.modelsLoaded) return;
-    if (modelsFailedAt && Date.now() - modelsFailedAt < 60000) return;
+    if (state.modelsFailedAt && Date.now() - state.modelsFailedAt < 60000) return;
     try {
       const payload = await api("/v1/models");
       const models = payload.data || [];
@@ -233,8 +311,8 @@
       const preferred = models.find((model) => model.is_default) || models[0];
       if (preferred) el.model.value = preferred.id;
       state.modelsLoaded = true;
-      modelsFailedAt = 0;
-    } catch { modelsFailedAt = Date.now(); /* keep the empty select; server validates */ }
+      state.modelsFailedAt = 0;
+    } catch { state.modelsFailedAt = Date.now(); /* keep the empty select; server validates */ }
   }
 
   /* ----------------------------------------------------------------- tasks */

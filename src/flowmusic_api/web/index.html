@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FlowMusic API — Control Room</title>
-<link rel="stylesheet" href="/dashboard/styles.css?v=1.2.0">
+<link rel="stylesheet" href="/dashboard/styles.css?v=1.3.0">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23F0EFEA'/><path d='M9 22V10l7 5 7-5v12' stroke='%23D0684E' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 </head>
 <body>
@@ -34,6 +34,7 @@
       <span class="pill-label">tier</span>
       <span id="tier-value">—</span>
     </div>
+    <button class="ghost-btn" id="cookie-btn" type="button" title="Paste a fresh sb-sb-auth-token.0/.1 export">Update cookie</button>
     <button class="ghost-btn" id="api-key-btn" type="button">API key</button>
     <a class="ghost-btn" href="/docs" target="_blank" rel="noreferrer">OpenAPI</a>
   </div>
@@ -182,8 +183,34 @@
   </form>
 </dialog>
 
+<dialog id="cookie-dialog" class="key-dialog cookie-dialog">
+  <form id="cookie-form">
+    <h2>Update FlowMusic session</h2>
+    <p class="muted">
+      Paste <code>sb-sb-auth-token.0</code> and <code>sb-sb-auth-token.1</code> below. Both fields
+      are joined in order and imported; the service writes
+      <code>session.json</code> and reconnects without a restart.
+    </p>
+    <label class="cookie-field">
+      <span>sb-sb-auth-token.0</span>
+      <textarea id="cookie-part-0" rows="3" spellcheck="false" autocomplete="off"
+                placeholder="base64-eyJhY2Nlc3NfdG9rZW4i..."></textarea>
+    </label>
+    <label class="cookie-field">
+      <span>sb-sb-auth-token.1 <em>(leave empty if your export has only one chunk)</em></span>
+      <textarea id="cookie-part-1" rows="3" spellcheck="false" autocomplete="off"
+                placeholder="...continued..."></textarea>
+    </label>
+    <p class="cookie-status" id="cookie-status" role="status"></p>
+    <div class="dialog-actions">
+      <button class="ghost-btn" value="cancel" type="button" id="cookie-cancel">Cancel</button>
+      <button class="primary-btn" value="save" type="submit" id="cookie-save">Import session</button>
+    </div>
+  </form>
+</dialog>
+
 <div class="toast-stack" id="toasts" aria-live="polite"></div>
 
-<script src="/dashboard/app.js?v=1.2.0" defer></script>
+<script src="/dashboard/app.js?v=1.4.0" defer></script>
 </body>
 </html>

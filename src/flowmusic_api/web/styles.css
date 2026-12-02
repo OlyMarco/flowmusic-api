@@ -164,6 +164,15 @@ body::before {
 }
 .ghost-btn:hover { border-color: var(--ink-faint); color: var(--ink); }
 
+/* The session-recovery button advertises itself only while it is needed. */
+.ghost-btn.needs-action {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+.ghost-btn.needs-action:hover { border-color: var(--accent-deep); background: #f3e2dc; }
+
 .primary-btn {
   padding: 10px 24px;
   border: 1px solid var(--ink);
@@ -581,6 +590,36 @@ input:focus, select:focus, textarea:focus {
 .key-dialog p { margin: 0; font-size: 12px; color: var(--ink-soft); }
 .key-dialog code { font-family: var(--mono); color: var(--accent-deep); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+
+/* Cookie import: two paste targets, monospace because the values are base64. */
+.cookie-dialog { width: min(560px, 94vw); }
+.cookie-field { display: grid; gap: 5px; }
+.cookie-field > span {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-mid);
+  font-family: var(--mono);
+}
+.cookie-field > span em { font-style: normal; font-weight: 400; color: var(--ink-faint); }
+.cookie-field textarea {
+  width: 100%;
+  min-height: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+  resize: vertical;
+  word-break: break-all;
+}
+.cookie-field textarea:focus { outline: none; border-color: var(--accent); background: var(--surface); }
+.cookie-status { margin: 0; font-size: 12px; min-height: 1.2em; color: var(--ink-soft); }
+.cookie-status.ok { color: var(--success); }
+.cookie-status.bad { color: var(--danger); }
 
 /* ------------------------------------------------------------------ toast */
 .toast-stack { position: fixed; right: 22px; bottom: 22px; z-index: 60; display: grid; gap: 8px; }

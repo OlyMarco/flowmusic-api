@@ -155,6 +155,51 @@ def session_from_cookie_file(path: Path) -> Session:
         raise ApiException(500, "cookie_undecodable", f"Could not decode the Supabase cookie: {exc}") from exc
 
 
+def session_from_cookie_value(value: str) -> Session:
+    """Build a Session from any of the accepted textual cookie shapes.
+
+    Callers paste credentials in three ways, so all three are accepted here
+    instead of forcing the user to hand-split a chunked cookie:
+
+    * a raw ``base64-...`` blob (what you get by joining the chunks)
+    * a ``Cookie:`` header, ``name=value; name=value``
+    * a tab-separated export, one cookie per line
+
+    The value is normalised into a name -> value mapping and then handed to the
+    same ``join_cookie_chunks`` / ``decode_cookie_value`` pair used by the file
+    importer, so there is exactly one decoding path.
+    """
+    text = (value or "").strip()
+    if not text:
+        raise ApiException(400, "invalid_session", "The value is empty.")
+
+    if text.startswith("base64-") or text.startswith("{"):
+        joined = text
+    else:
+        jar: dict[str, str] = {}
+        for raw in text.splitlines():
+            line = raw.strip("\ufeff\r\n")
+            if not line or line.startswith("#"):
+                continue
+            fields = line.split("\t")
+            if len(fields) >= 2:
+                jar[fields[0].strip()] = fields[1].strip()
+        if not jar:
+            jar = parse_cookie_header(text)
+        joined = join_cookie_chunks(jar) or ""
+        if not joined:
+            raise ApiException(
+                400,
+                "cookie_session_missing",
+                "No sb-sb-auth-token entry found in the supplied value.",
+                hint="Paste the base64- value, a Cookie: header, or a tab-separated export.",
+            )
+
+    try:
+        return Session.from_dict(decode_cookie_value(joined))
+    except Exception as exc:  # noqa: BLE001 - upstream raises UsageError/JSON errors
+        raise ApiException(400, "cookie_undecodable", f"Could not decode the cookie: {exc}") from exc
+
 def import_session_if_needed(settings: Settings, *, force: bool = False) -> dict[str, Any]:
     """Seed ``session.json`` from the cookie file, but never destroy a better credential.
 
@@ -268,6 +313,7 @@ __all__ = [
     "read_cookie_jar",
     "refresh_under_lock",
     "session_from_cookie_file",
+    "session_from_cookie_value",
     "session_status",
     "write_session_json",
 ]

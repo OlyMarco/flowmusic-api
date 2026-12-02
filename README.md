@@ -1,9 +1,5 @@
 # FlowMusic API
 
-<p align="center">
-  <img src="image.png" alt="FlowMusic API control-room dashboard" width="100%">
-</p>
-
 > Self-hosted REST gateway for **Google Flow Music** (`flowmusic.app`, Lyria), built on the
 > real web session instead of browser automation.
 
@@ -217,9 +213,6 @@ sb-sb-auth-token.1	...continued...	www.flowmusic.app	/	2027-01-01T00:00:00.000Z	
 Save it at `./cookie`, or point `FLOWMUSIC_COOKIE_FILE` at it. Browser "Export cookies"
 extensions, `yt-dlp --cookies`, and DevTools "Copy as cURL" all produce something close.
 
-A commented template lives at [`cookie.example`](cookie.example); copy it to `cookie` and fill in
-your values. `cookie` is git-ignored, `cookie.example` is committed on purpose.
-
 **B. A `Cookie:` request header** (single line, semicolon separated):
 
 ```
@@ -228,8 +221,28 @@ sb-sb-auth-token.0=base64-...; sb-sb-auth-token.1=...
 
 **C. The raw `base64-...` value** of the joined cookie, or the decoded session JSON itself.
 
-Shapes B and C are accepted by `POST /v1/account/session/import` with
-`{"value": "..."}`.
+All three shapes are accepted by `POST /v1/account/session/import`, so you never have to
+hand-split a chunked cookie:
+
+```bash
+# A: tab-separated export (pass the file contents as one string)
+curl -X POST http://127.0.0.1:8000/v1/account/session/import \
+  -H "Content-Type: application/json" \
+  -d "{\"value\": \"$(cat cookie)\"}"
+
+# B: a Cookie: header
+curl -X POST http://127.0.0.1:8000/v1/account/session/import \
+  -H "Content-Type: application/json" \
+  -d '{"value": "sb-sb-auth-token.0=base64-...; sb-sb-auth-token.1=..."}'
+
+# C: a ready session object
+curl -X POST http://127.0.0.1:8000/v1/account/session/import \
+  -H "Content-Type: application/json" \
+  -d '{"access_token": "eyJ...", "refresh_token": "v1.M..."}'
+```
+
+A value with no `sb-sb-auth-token` entry is rejected with `400 cookie_session_missing`
+instead of being written as a broken session.
 
 ### 4. How to extract it (Chrome or Edge, 60 seconds)
 
@@ -290,6 +303,53 @@ curl -X POST -H "X-API-Key: $KEY" http://127.0.0.1:8000/v1/account/session/refre
 
 The dashboard shows `session expired — re-export cookies` in the header instead of a green dot,
 and stops retrying `/v1/models` in the background so the log stays readable.
+
+### 6b. Which update path to use
+
+Two different things can expire. Identify which one first:
+
+```bash
+curl -s http://127.0.0.1:8000/v1/account/session
+```
+
+| Response | Meaning | Fix |
+|---|---|---|
+| `logged_in: true`, `needs_refresh: false` | Healthy | Nothing to do |
+| `logged_in: true`, `needs_refresh: true` | Access token is inside its last 60 s | Nothing — the next call, or the keep-alive timer, rotates it |
+| `logged_in: false`, `action: "reimport"`, `error` mentions `refresh_rejected` | **The refresh token itself is dead** | Import a fresh cookie, see below |
+| `logged_in: false`, no `error` | `session.json` is missing or unreadable | Import a fresh cookie, see below |
+
+**Case 1 — only the access token expired (self-healing).**
+
+The service handles this alone. `session_keepalive_seconds` (default `1800`) makes a background
+thread rotate the token once it is past half its life, even with zero traffic. Nothing to do.
+
+**Case 2 — the refresh token is dead (manual).**
+
+This happens after signing out, revoking the session, or leaving the service off long enough for
+the token chain to be invalidated. A refresh token is single use, so the copy in `cookie` is spent
+the moment the service first starts; re-importing the same file cannot help.
+
+```bash
+# 1. Sign in at https://www.flowmusic.app and export sb-sb-auth-token.0/.1 again
+# 2. Paste it directly — no need to write ./cookie at all
+curl -X POST http://127.0.0.1:8000/v1/account/session/import \
+  -H "Content-Type: application/json" \
+  -d '{"value": "sb-sb-auth-token.0=base64-...; sb-sb-auth-token.1=..."}'
+
+# 3. Confirm
+curl -s http://127.0.0.1:8000/v1/account/session
+```
+
+No restart is needed: the import writes `session.json`, clears the recorded failure, and the next
+upstream call succeeds. If you prefer the file route instead, replace `./cookie` and use
+`POST /v1/account/session/reimport?force=true`.
+
+**Case 3 — rotate in place (only when the token still works).**
+
+`POST /v1/account/session/refresh` forces a rotation immediately. It cannot repair a dead token;
+it returns `401 refresh_failed` in that situation. Rotating twice invalidates the first token, so
+do not script it on a timer — the keep-alive thread already does the right thing.
 
 ### 7. Verifying the session
 
